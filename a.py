@@ -1,30 +1,35 @@
 import json
+from slack_sdk.errors import SlackApiError
 import sys
+import time
 import logging
 import os
 import hashlib
 import dotenv
 import random
+
 dotenv.load_dotenv()
 from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler
 import uuid
 invisible=":jamegoog-large-1-1-51dc:"
-top_pipe=":fpipe_knit_top:"
+bottom_pipe=":fpipe_knit_top:" #i named the emojis wrong thats why
 middle_pipe=":fpipe_knit_middle:"
-bottom_pipe=":fpipe_knit_bottom:"
+top_pipe=":fpipe_knit_bottom:"
 bottom_middle_pipe=":fpipe_knit_middle_flipped:"
 flappy=":flappy_knit:"
-width,height,icicle_space,icicle_gap,start_gap=20,20,5,5,10
+time_step=0.5
+jump_str=3
+width,height,icicle_space,icicle_gap,start_gap=20,15,5,5,10
 def text_sections(text: str, size: int = 3000) -> list[dict]:
     blocks = []
     while text:
         if len(text) <= size:
             cut = len(text)
         else:
-            cut = text.rfind("\n", 0, size) + 1 or size  # prefer a line break
+            cut = text.rfind("\n", 0, size) + 1 or size
         chunk, text = text[:cut], text[cut:]
-        if chunk.strip():  # Slack rejects empty text
+        if chunk.strip():
             blocks.append(
                 {"type": "section", "text": {"type": "mrkdwn", "text": chunk}}
             )
@@ -33,36 +38,42 @@ running_instances=dict()
 def nth_icicle(n,state:dict|None=None,id:str|None=None):
     if id==None:
         if state==None:
-            raise Exception("Neither id or state passed")
+            raise IndexError("Neither id or state passed")
         id=str(state["id"])
     rng = random.Random(id+str(n))
     y = rng.randint(0,height-icicle_space*2)
     x=n*icicle_gap+start_gap
     return x,y
-def render(state,action):
+def render(state,action:int|None=None):
     #space=empty,T=top,B=bottom,M=top middle,X=bottom middle,F=flappy
+    if state["ended"]:
+        raise Exception("Skipping to except block")
     state["x"]+=1
-    state["y"]+=action-1
+    state["y"]+=-(action-1 if action else (-1 if not state["jumping"] else jump_str))
+    if state["y"]>=height or state["y"]<0:
+        state["ended"]=True
+        return "Ended!"
+    state["jumping"]=False
     x,y=state["x"],state["y"]
-    out=[[" "]*width]*height
-    for i in range(state["x"],state["x"]+width):
-        n= (i-start_gap)//icicle_gap
-        if n!=round(n): continue
-        ix,iy=nth_icicle(n,state)
-        for i in range(0,height):
-            if i<iy: out[ix-x][i]="M"
-            elif i==iy: out[ix-x][i]="T"
-            elif i>iy and i<iy+icicle_space: out[ix-x][i]=" "
-            elif i==iy+icicle_space: out[ix-x][i]="B"
-            else: out[ix-x][i]="X"
-    out[state["x"]-x][state["y"]]="F"
-    print(out)
+    # indexed as out[row][column], row 0 is the top
+    out=[[" "]*width for _ in range(height)]
+    for col in range(width):
+        n,offset=divmod(x+col-start_gap,icicle_gap)
+        if n<0 or offset!=0: continue
+        _,iy=nth_icicle(n,state)
+        for row in range(height):
+            if row<iy: out[row][col]="M"
+            elif row==iy: out[row][col]="T"
+            elif row<iy+icicle_space: out[row][col]=" "
+            elif row==iy+icicle_space: out[row][col]="B"
+            else: out[row][col]="X"
+    out[y][0]="F"
     ans="\n".join("".join(row) for row in out)
     ans=ans.replace(" ",invisible).replace("T",top_pipe).replace("B",bottom_pipe).replace("M",middle_pipe).replace("X",bottom_middle_pipe).replace("F",flappy)
     return ans
 def new_instance():
     a=str(uuid.uuid4())
-    running_instances.update({a:{"id":a,"x":0,"y":round(height/2)}})
+    running_instances.update({a:{"id":a,"x":0,"y":round(height/2),"jumping":False, "ended":False}})
     return a
 channel=os.environ["CHANNEL_ID"]
 logging.basicConfig(level=logging.INFO)
@@ -109,6 +120,7 @@ if next(iter(sys.argv[1:]), None)=="del_msg":
 @app.action("button-action")
 def on_click(ack, body, client):
     ack()
+    print("button-action")
     if delete_msgs:
         client.chat_delete(
                 channel=body["channel"]["id"],
@@ -117,8 +129,7 @@ def on_click(ack, body, client):
         print("Deleted message")
     id=new_instance()
     out=render(running_instances[id],1)
-    print(out)
-    client.views_open(
+    resp=client.views_open(
             trigger_id=body["trigger_id"],
             view={
                 "type": "modal",
@@ -129,11 +140,34 @@ def on_click(ack, body, client):
                 "blocks": text_sections(out)
                 },
             )
+    for _ in range(200):
+        try:
+            time.sleep(time_step)
+            print("step")
+            out=render(running_instances[id])
+            client.views_update(
+                    view_id=resp["view"]["id"],
+                    view={
+                        "type": "modal",
+                        "callback_id": "my_form",
+                        "private_metadata": id,
+                        "title": {"type": "plain_text", "text": "Flappy Bird"},
+                        "submit": {"type": "plain_text", "text": "Jump"},
+                        "blocks": text_sections(out)
+                        })
+        except SlackApiError:
+            break
+        except IndexError:
+            break
 
 @app.error
 def on_error(error, logger):
     logger.error("Unhandled error", exc_info=error)
 
+@app.view("my_form")
+def handle_view_submission_events(ack, body, logger):
+
+    ack()
 
 if __name__ == "__main__":
     SocketModeHandler(app, os.environ["SLACK_APP_TOKEN"]).start()
