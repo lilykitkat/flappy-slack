@@ -18,9 +18,9 @@ middle_pipe=":fpipe_knit_middle:"
 top_pipe=":fpipe_knit_bottom:"
 bottom_middle_pipe=":fpipe_knit_middle_flipped:"
 flappy=":flappy_knit:"
-time_step=0.5
+time_step=0.75
 jump_str=3
-width,height,icicle_space,icicle_gap,start_gap=20,15,5,5,10
+width,height,icicle_space,icicle_gap,start_gap=20,15,3,5,10
 def text_sections(text: str, size: int = 3000) -> list[dict]:
     blocks = []
     while text:
@@ -47,7 +47,7 @@ def nth_icicle(n,state:dict|None=None,id:str|None=None):
 def render(state,action:int|None=None):
     #space=empty,T=top,B=bottom,M=top middle,X=bottom middle,F=flappy
     if state["ended"]:
-        raise Exception("Skipping to except block")
+        raise IndexError("Skipping to except block")
     state["x"]+=1
     state["y"]+=-(action-1 if action else (-1 if not state["jumping"] else jump_str))
     if state["y"]>=height or state["y"]<0:
@@ -56,6 +56,7 @@ def render(state,action:int|None=None):
     state["jumping"]=False
     x,y=state["x"],state["y"]
     # indexed as out[row][column], row 0 is the top
+    i_xs=set()
     out=[[" "]*width for _ in range(height)]
     for col in range(width):
         n,offset=divmod(x+col-start_gap,icicle_gap)
@@ -67,13 +68,20 @@ def render(state,action:int|None=None):
             elif row<iy+icicle_space: out[row][col]=" "
             elif row==iy+icicle_space: out[row][col]="B"
             else: out[row][col]="X"
+            if out[row][col] in "MTBX":
+                i_xs.add(col)
+    if out[y][0] in "MTBX":
+        state["ended"]=True
+        return "Ended!"
+    if 0 in i_xs:
+        state["score"]+=1
     out[y][0]="F"
     ans="\n".join("".join(row) for row in out)
     ans=ans.replace(" ",invisible).replace("T",top_pipe).replace("B",bottom_pipe).replace("M",middle_pipe).replace("X",bottom_middle_pipe).replace("F",flappy)
     return ans
 def new_instance():
     a=str(uuid.uuid4())
-    running_instances.update({a:{"id":a,"x":0,"y":round(height/2),"jumping":False, "ended":False}})
+    running_instances.update({a:{"id":a,"x":0,"y":round(height/2),"jumping":False, "ended":False, "score":0}})
     return a
 channel=os.environ["CHANNEL_ID"]
 logging.basicConfig(level=logging.INFO)
@@ -135,7 +143,7 @@ def on_click(ack, body, client):
                 "type": "modal",
                 "callback_id": "my_form",
                 "private_metadata": id,
-                "title": {"type": "plain_text", "text": "Flappy Bird"},
+                "title": {"type": "plain_text", "text": "Flappy Bird, Score: "+ str(running_instances[id]["score"])},
                 "submit": {"type": "plain_text", "text": "Jump"},
                 "blocks": text_sections(out)
                 },
@@ -151,7 +159,7 @@ def on_click(ack, body, client):
                         "type": "modal",
                         "callback_id": "my_form",
                         "private_metadata": id,
-                        "title": {"type": "plain_text", "text": "Flappy Bird"},
+                        "title": {"type": "plain_text", "text": "Flappy Bird, Score: "+ str(running_instances[id]["score"])},
                         "submit": {"type": "plain_text", "text": "Jump"},
                         "blocks": text_sections(out)
                         })
@@ -163,11 +171,15 @@ def on_click(ack, body, client):
 @app.error
 def on_error(error, logger):
     logger.error("Unhandled error", exc_info=error)
-
+def same_view(view: dict) -> dict:
+    keys = ("type", "callback_id", "title", "submit", "close", "blocks",
+            "private_metadata", "clear_on_close", "notify_on_close", "external_id")
+    return {k: view[k] for k in keys if view.get(k)}
 @app.view("my_form")
-def handle_view_submission_events(ack, body, logger):
-
-    ack()
+def handle_view_submission_events(ack, body, view, client, logger):
+    id=view["private_metadata"]
+    running_instances[id]["jumping"]=True
+    ack(response_action="update", view=same_view(view))
 
 if __name__ == "__main__":
     SocketModeHandler(app, os.environ["SLACK_APP_TOKEN"]).start()
