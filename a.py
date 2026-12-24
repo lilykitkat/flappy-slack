@@ -142,6 +142,7 @@ def on_click(ack, body, client):
                 ts=body["message"]["ts"],
                 )
         print("Deleted message")
+        return
     id=new_instance()
     out=render(running_instances[id],1)
     resp=client.views_open(
