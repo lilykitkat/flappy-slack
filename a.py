@@ -23,7 +23,7 @@ bird_col=4
 bush_chance=0.3
 time_step=1
 jump_str=3
-width,height,icicle_space,icicle_gap,start_gap=20,13,4,5,10
+width,height,icicle_space,icicle_gap,start_gap=20,12,5,6,10
 def text_sections(text: str, size: int = 3000) -> list[dict]:
     blocks = []
     while text:
