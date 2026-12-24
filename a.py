@@ -188,6 +188,27 @@ def handle_view_submission_events(ack, body, view, client, logger):
     id=view["private_metadata"]
     running_instances[id]["jumping"]=True
     ack(response_action="update", view=same_view(view))
+@app.event("member_joined_channel")
+def on_join(event, client, context):
+    if event["channel"] != channel:
+        return
+    if event["user"] == context.bot_user_id:
+        return
+    client.chat_postMessage(
+        channel=channel,
+        text=f"welcome <@{event['user']}>!"
+    )
+
+@app.event("member_left_channel")
+def on_join(event, client, context):
+    if event["channel"] != channel:
+        return
+    if event["user"] == context.bot_user_id:
+        return
+    client.chat_postMessage(
+        channel=channel,
+        text=f"bye <@{event['user']}>!"
+    )
 
 if __name__ == "__main__":
     SocketModeHandler(app, os.environ["SLACK_APP_TOKEN"]).start()
