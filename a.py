@@ -18,9 +18,12 @@ middle_pipe=":fpipe_knit_middle:"
 top_pipe=":fpipe_knit_bottom:"
 bottom_middle_pipe=":fpipe_knit_middle_flipped:"
 flappy=":flappy_knit:"
-time_step=0.75
+bush=":bush:"
+bird_col=4
+bush_chance=0.3
+time_step=1
 jump_str=3
-width,height,icicle_space,icicle_gap,start_gap=20,15,3,5,10
+width,height,icicle_space,icicle_gap,start_gap=20,13,4,5,10
 def text_sections(text: str, size: int = 3000) -> list[dict]:
     blocks = []
     while text:
@@ -44,8 +47,10 @@ def nth_icicle(n,state:dict|None=None,id:str|None=None):
     y = rng.randint(0,height-icicle_space*2)
     x=n*icicle_gap+start_gap
     return x,y
+def has_bush(world_x,id):
+    return random.Random(f"{id}bush{world_x}").random()<bush_chance
 def render(state,action:int|None=None):
-    #space=empty,T=top,B=bottom,M=top middle,X=bottom middle,F=flappy
+    #space=empty,T=top,B=bottom,M=top middle,X=bottom middle,F=flappy,G=bush
     if state["ended"]:
         raise IndexError("Skipping to except block")
     state["x"]+=1
@@ -59,8 +64,10 @@ def render(state,action:int|None=None):
     i_xs=set()
     out=[[" "]*width for _ in range(height)]
     for col in range(width):
-        n,offset=divmod(x+col-start_gap,icicle_gap)
-        if n<0 or offset!=0: continue
+        n,offset=divmod(x-bird_col+col-start_gap,icicle_gap)
+        if n<0 or offset!=0:
+            if has_bush(x-bird_col+col,state["id"]): out[height-1][col]="G"
+            continue
         _,iy=nth_icicle(n,state)
         for row in range(height):
             if row<iy: out[row][col]="M"
@@ -70,14 +77,14 @@ def render(state,action:int|None=None):
             else: out[row][col]="X"
             if out[row][col] in "MTBX":
                 i_xs.add(col)
-    if out[y][0] in "MTBX":
+    if out[y][bird_col] in "MTBX":
         state["ended"]=True
         return "Ended!"
-    if 0 in i_xs:
+    if bird_col in i_xs:
         state["score"]+=1
-    out[y][0]="F"
+    out[y][bird_col]="F"
     ans="\n".join("".join(row) for row in out)
-    ans=ans.replace(" ",invisible).replace("T",top_pipe).replace("B",bottom_pipe).replace("M",middle_pipe).replace("X",bottom_middle_pipe).replace("F",flappy)
+    ans=ans.replace(" ",invisible).replace("T",top_pipe).replace("B",bottom_pipe).replace("M",middle_pipe).replace("X",bottom_middle_pipe).replace("F",flappy).replace("G",bush)
     return ans
 def new_instance():
     a=str(uuid.uuid4())
