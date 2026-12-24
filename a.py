@@ -44,7 +44,7 @@ def nth_icicle(n,state:dict|None=None,id:str|None=None):
             raise IndexError("Neither id or state passed")
         id=str(state["id"])
     rng = random.Random(id+str(n))
-    y = rng.randint(0,height-icicle_space*2)
+    y = rng.randint(0,height-icicle_space-2)
     x=n*icicle_gap+start_gap
     return x,y
 def has_bush(world_x,id):
